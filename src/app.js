@@ -1230,8 +1230,20 @@ async function checkHealth() {
     }
   } catch (e) {
     gen.online = false;
-    note.innerHTML = `未连上推理服务 <code>${API_BASE || "同源"}</code> · 本地先跑 <code>python start.py</code>，或用 <code>?api=https://…</code> 指定地址`;
+    note.innerHTML = offlineNote();
   }
+}
+
+// 本机跑着后端、和挂在公网上的静态站，说人话要不一样
+function isLocalHost() {
+  const h = location.hostname;
+  return location.protocol === "file:" || h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "";
+}
+
+function offlineNote() {
+  return isLocalHost()
+    ? `未连上推理服务 <code>${API_BASE || "同源"}</code> · 本地先跑 <code>python start.py</code>，或用 <code>?api=https://…</code> 指定地址`
+    : `在线版只能试听 30 首预置曲目 · 生成要连自己的推理服务：本地跑 <code>python start.py</code> 后打开 <code>localhost</code>，或在此页加 <code>?api=你的地址</code>`;
 }
 
 /* ---------------------------------------------------------------- 进度 */
