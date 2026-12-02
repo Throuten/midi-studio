@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#fbfbfd" />
+<title>MIDI Studio · 三阶段符号音乐生成</title>
+<meta name="description" content="基于 Llama-3.2-1B + 三阶段 LoRA 的符号音乐生成系统，一句话生成多轨 MIDI，在线试听、可视化与下载。" />
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="./">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M9 18.5a3.2 3.2 0 1 1-2.2-3.05V5.2l9-1.7v3.1l-6.8 1.3v7.2A3.2 3.2 0 0 1 9 18.5z"/></svg>
+    </span>
+    <span class="brand-text">
+      <h1>MIDI Studio</h1>
+      <p>Three-Stage LoRA · Symbolic Music Generation</p>
+    </span>
+  </a>
+  <div class="top-right">
+    <span class="stat" id="libStat">30 首</span>
+    <span class="engine" id="engineBadge">
+      <i class="dot" id="dot"></i><span id="engineState">点播放启用音频</span>
+    </span>
+  </div>
+</header>
+
+<section class="composer">
+  <form class="prompt-form" id="promptForm" autocomplete="off">
+    <div class="prompt-box">
+      <textarea id="prompt" rows="1" spellcheck="false"
+        placeholder="描述你想要的音乐…"></textarea>
+      <button type="submit" class="gen-btn" id="genGo">
+        <svg viewBox="0 0 24 24" class="ico-spark"><path d="M12 2l2.1 6.2L20 10l-5.9 1.8L12 18l-2.1-6.2L4 10l5.9-1.8z"/></svg>
+        <span id="genGoText">生成</span>
+      </button>
+    </div>
+
+    <div class="quick-row">
+      <span class="quick-label">试试</span>
+      <div class="quick-chips" id="quickChips"></div>
+      <button type="button" class="param-toggle" id="paramToggle" aria-expanded="false">
+        参数
+        <svg viewBox="0 0 24 24" class="chev"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
+    </div>
+
+    <div class="params hide" id="params">
+      <div class="pblock">
+        <div class="pblock-hd"><span>时长</span><em id="tierHint">8 段 · 约 1:18</em></div>
+        <div class="seg-group" id="tierGroup">
+          <button type="button" data-tier="short"><b>短</b><i>8 段</i><s class="tlen">1:18</s></button>
+          <button type="button" data-tier="medium"><b>中</b><i>12 段</i><s class="tlen">1:57</s></button>
+          <button type="button" data-tier="long"><b>长</b><i>16 段</i><s class="tlen">2:36</s></button>
+          <button type="button" data-tier="full"><b>完整</b><i>24 段</i><s class="tlen">3:55</s></button>
+        </div>
+      </div>
+
+      <div class="pblock">
+        <div class="pblock-hd">
+          <span>配器</span>
+          <em id="instHint">6 件全开</em>
+        </div>
+        <div class="inst-group" id="instGroup"></div>
+      </div>
+
+      <div class="prow">
+        <label class="pslider">
+          <span class="pslider-top"><span>速度</span><b><span id="genBpmVal">98</span> BPM</b></span>
+          <input type="range" id="genBpm" min="60" max="160" value="98" step="2" />
+        </label>
+        <label class="pslider">
+          <span class="pslider-top"><span>能量</span><b id="genEnergyVal">1.00</b></span>
+          <input type="range" id="genEnergy" min="60" max="140" value="100" step="5" />
+        </label>
+        <div class="pseed">
+          <span class="pslider-top"><span>种子</span><button type="button" class="dice" id="genDice" title="随机">⟳</button></span>
+          <input type="text" id="genSeed" value="2026" inputmode="numeric" />
+        </div>
+      </div>
+
+      <div class="pblock pblock-wide">
+        <div class="pblock-hd"><span>调性</span><em>高潮段自动 +2 半音</em></div>
+        <div class="keys" id="genKeys"></div>
+      </div>
+    </div>
+
+    <div class="gen-strip hide" id="genStrip">
+      <div class="seg-bar" id="genSegs"></div>
+      <div class="gen-row">
+        <span class="gen-status" id="genStatus">排队中…</span>
+        <span class="gen-timer" id="genTimer">0.0s</span>
+      </div>
+    </div>
+    <p class="gen-note" id="genNote">推理服务检测中…</p>
+  </form>
+</section>
+
+<main>
+  <aside class="sidebar">
+    <div class="side-head">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" class="ico-search"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+        <input id="search" type="search" placeholder="搜索曲目 / 调性" autocomplete="off" />
+      </div>
+      <div class="filters" id="filters"></div>
+    </div>
+    <ul class="songlist" id="songlist"></ul>
+  </aside>
+
+  <section class="stage">
+    <div class="song-head">
+      <div class="song-meta">
+        <h2 id="songTitle">—</h2>
+        <div class="tags" id="songTags"></div>
+      </div>
+      <div class="song-actions">
+        <button class="ghost-btn" id="dlBtn" disabled>
+          <svg viewBox="0 0 24 24" class="ico-dl"><path d="M12 3v11m0 0l4-4m-4 4l-4-4M4 19h16"/></svg>
+          下载 .mid
+        </button>
+      </div>
+    </div>
+
+    <div class="roll-card">
+      <div class="roll-hd">
+        <div class="roll-id">
+          <span class="roll-name">Piano Roll</span>
+          <span class="badge-ours">3-Stage LoRA</span>
+          <span class="roll-sub">Llama-3.2-1B · GM 8 轨 · BF16</span>
+        </div>
+        <span class="foot-note" id="footNote">点击画布可跳转</span>
+      </div>
+
+      <div class="roll-tools">
+        <span class="tools-label">显示</span>
+        <div class="mixer" id="mixer"></div>
+        <button class="link-btn" id="unmuteAll">全部恢复</button>
+      </div>
+
+      <div class="roll-wrap" id="rollWrap">
+        <canvas id="roll"></canvas>
+        <div class="roll-empty" id="rollEmpty">输入一句话生成，或从左侧挑一首</div>
+      </div>
+
+      <div class="player">
+        <button class="play-btn" id="playBtn" aria-label="播放">
+          <svg viewBox="0 0 24 24" class="ico-play"><path d="M8.5 5.2v13.6L19 12z"/></svg>
+          <svg viewBox="0 0 24 24" class="ico-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        </button>
+        <div class="time-readout"><span id="curTime">0:00</span><span class="sep">/</span><span id="totTime">0:00</span></div>
+        <div class="seek-wrap">
+          <input type="range" id="seek" min="0" max="1000" value="0" step="1" />
+        </div>
+        <button class="chip-btn" id="loopBtn" title="循环">Loop</button>
+        <label class="rate">
+          <input type="range" id="rate" min="60" max="140" value="100" step="5" />
+          <span id="rateVal">1.0×</span>
+        </label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
