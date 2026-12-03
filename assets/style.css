@@ -112,6 +112,22 @@ svg { display: block; }
 
 .top-right { display: flex; align-items: center; gap: 12px; }
 
+.gh-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: #fff;
+  transition: color .18s, border-color .18s, background .18s;
+}
+.gh-link svg { width: 13px; height: 13px; fill: currentColor; display: block; }
+.gh-link:hover { color: var(--navy); border-color: #c3cdf0; background: #f7f9ff; }
+
 .stat {
   font-size: 11.5px;
   color: var(--ink-2);
@@ -518,6 +534,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
   border-radius: 3px;
 }
 .gen-note .err { color: var(--coral); }
+.gen-note a { color: var(--navy); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------------------------------------------------------------- 主体 */
 main {
@@ -1006,6 +1023,8 @@ body.playing .play-btn .ico-pause { display: block; }
   .top { padding: 9px 13px; }
   .brand-text h1 { font-size: 15.5px; }
   .stat { display: none; }
+  .gh-link { padding: 5px; }
+  .gh-link span { display: none; }
   .composer { padding: 11px 13px 10px; }
   .prompt-box { padding: 6px 6px 6px 12px; }
   #prompt { font-size: 12.5px; }
