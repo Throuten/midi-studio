@@ -30,7 +30,7 @@
 - **生成反馈**：全部落在主界面，不弹窗——按钮转圈、分段进度条、实时计时、完成后 toast 提示并自动选中播放。
 - **钢琴卷**：canvas 自绘，旋律最亮、钢琴伴奏压成灰蓝底衬、其余乐器按族分色；八度斑马纹、小节线、播放头；点或拖动画布任意定位。音高范围按实际用到的音自动裁剪，离群的极高/极低音不会把卷帘撑出大片空白。
 - **播放**：spessasynth + AudioWorklet + 6 MB TimGM6mb SoundFont（首次点播放才加载），逐轨静音/独奏、循环、0.6–1.4× 变速、下载 `.mid`。空格键播放/暂停。
-- **曲库**：30 首预置案例，点开即听，右侧 `↓` 直接下载 `.mid` 拿去 DAW 编辑；本地生成的曲目会存进 `localStorage`（最多 12 首），刷新不丢，同样能播放、下载，鼠标悬停右侧可删掉单条存档。
+- **曲库**：34 首预置案例（4 首长曲 2:19–4:10，30 首短曲 1:11–1:28），点开即听，右侧 `↓` 直接下载 `.mid` 拿去 DAW 编辑；本地生成的曲目会存进 `localStorage`（最多 12 首），刷新不丢，同样能播放、下载，鼠标悬停右侧可删掉单条存档。
 
 ## 本地运行
 
@@ -43,7 +43,7 @@ python -m http.server 8765
 
 ### 想自己生成
 
-线上那 30 首是预先生成好的案例，仓库里只有 `.mid` 成品，没有权重。要自己生成需要另外三样东西，都没有随仓库发布：
+线上那 34 首是预先生成好的案例，仓库里只有 `.mid` 成品，没有权重。要自己生成需要另外三样东西，都没有随仓库发布：
 
 1. **模型权重** —— 三阶段 LoRA（`mel_smooth_ckpt/*`、`acc_mod_ckpt`、`model3_v6_mod_ckpt` + `vel_head`），基座 Llama-3.2-1B
 2. **训练侧模块** —— `generate_song.py` 直接 import 的 `gen_v14_mod_free_3090`、`train_4stage_v2_3090`、`infer_mel_catchy_hook_3090` 等脚本
@@ -121,7 +121,7 @@ assets/
   app.js                 打包产物（esbuild bundle）
   style.css
   manifest.json          曲目元数据（调性 / BPM / 时长 / 轨道）
-  mids/*.mid             30 首预置结果
+  mids/*.mid             34 首预置结果
   TimGM6mb.sf2           GM 音源
   spessasynth_processor.min.js   AudioWorklet
 src/app.js               源码：MIDI 解析 + piano roll + 播放器 + 生成面板
@@ -138,13 +138,13 @@ npx esbuild src/app.js --bundle --format=iife --outfile=assets/app.js --minify -
 
 ## 说明
 
-模型权重未随仓库发布，线上站只能提供 30 首预生成案例（可试听、可下载）。生成所需的前置条件见上文「想自己生成」。
+模型权重未随仓库发布，线上站只能提供 34 首预生成案例（可试听、可下载）。生成所需的前置条件见上文「想自己生成」。
 
 模型跑在 2×RTX 3090 那台机器上（`cuda:1`），需要 torch / transformers / peft 栈，浏览器里跑不动。
 
 **那台机器没有外网**，所以：
 
-- 挂到 GitHub Pages 的站只能试听 30 首预置曲目，生成会提示连不上后端
+- 挂到 GitHub Pages 的站只能试听 34 首预置曲目，生成会提示连不上后端
 - 想让人在线生成，得从**有外网的机器**做隧道，例如 `cloudflared tunnel --url http://127.0.0.1:18000`，拿到 `https://xxx.trycloudflare.com`，再让页面带上 `?api=https://xxx.trycloudflare.com`
 - 隧道断了生成不可用，试听不受影响
 
