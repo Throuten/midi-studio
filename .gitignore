@@ -1,3 +1,7 @@
 node_modules/
 .playwright-cli/
 *.png
+/live-demo.mid
+/tmp_demo*.mid
+/repo.json
+/patch*.json

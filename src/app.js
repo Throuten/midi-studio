@@ -1053,43 +1053,55 @@ function tierForSeconds(secs, bpm) {
 }
 
 function applyPrompt(p) {
+  // hits 存的是「怎么渲染」而不是渲染好的字符串，切语言后要能重排一遍
   const hits = [];
   if (p.bpm != null) {
     const el = $("genBpm");
     el.value = String(Math.max(60, Math.min(160, Math.round(p.bpm / 2) * 2)));
     el.dispatchEvent(new Event("input"));
-    hits.push(el.value + " BPM");
+    hits.push({ raw: el.value + " BPM" });
   }
   if (p.energy != null) {
     const el = $("genEnergy");
     el.value = String(Math.max(60, Math.min(140, Math.round(p.energy * 100 / 5) * 5)));
     el.dispatchEvent(new Event("input"));
-    hits.push(t("hits.energy", { v: (Number(el.value) / 100).toFixed(2) }));
+    hits.push({ k: "hits.energy", v: { v: (Number(el.value) / 100).toFixed(2) } });
   }
   if (p.key != null) {
     gen.key = p.key;
     $("genKeys").querySelectorAll(".key-chip").forEach((b) => {
       b.classList.toggle("on", Number(b.dataset.k) === p.key);
     });
-    hits.push(t("hits.key", { k: GEN_KEYS[p.key] }));
+    hits.push({ keyIdx: p.key });
   }
   if (p.insts) {
     // 只加不减：提示词里点到的乐器并入当前勾选，避免无意关掉手动配置
     p.insts.forEach((x) => gen.insts.add(x));
     syncInstUI();
-    hits.push(t("hits.inst", {
-      list: INSTRUMENTS.filter((i) => gen.insts.has(i.id)).map((i) => instName(i.id)).join("+"),
-    }));
+    hits.push({ insts: true });
   }
   if (p.sec) {
     const bpm = Number($("genBpm").value);
     const tier = tierForSeconds(p.sec, bpm);
     setTier(tier);
-    hits.push(t("hits.dur", { dur: fmt(p.sec), tier: tierName(tier) }));
+    hits.push({ dur: fmt(p.sec), tierId: tier });
   } else if (p.bpm != null && p.bpm !== 98) {
     // 只调了速度时，保持档位不变
   }
   return hits;
+}
+
+/** 把一条命中记录渲染成当前语言的文字 */
+function fmtHit(h) {
+  if (h.raw != null) return h.raw;
+  if (h.insts) {
+    return t("hits.inst", {
+      list: INSTRUMENTS.filter((i) => gen.insts.has(i.id)).map((i) => instName(i.id)).join("+"),
+    });
+  }
+  if (h.dur != null) return t("hits.dur", { dur: h.dur, tier: tierName(h.tierId) });
+  if (h.keyIdx != null) return t("hits.key", { k: GEN_KEYS[h.keyIdx] });
+  return t(h.k, h.v);
 }
 
 /* ---------------------------------------------------------------- 生成面板 */
@@ -1277,7 +1289,7 @@ function genNoteIdle(hits) {
   const note = $("genNote");
   gen.hits = hits && hits.length ? hits.slice() : [];
   if (hits && hits.length) {
-    note.innerHTML = t("gen.hint") + hits.join(" · ");
+    note.innerHTML = t("gen.hint") + hits.map(fmtHit).join(" · ");
   } else if (gen.online === true) {
     note.innerHTML = t("gen.online", { dev: gen.device || "cuda" });
   } else if (gen.online === false) {
