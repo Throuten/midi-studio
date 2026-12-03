@@ -1,5 +1,6 @@
 import { WorkletSynthesizer, Sequencer } from "spessasynth_lib";
 import { t, applyI18n, toggleLang, onLangChange, LANG } from "./i18n.js";
+import { demoGenerate } from "./demogen.js";
 
 /* =========================================================================
  * 1. MIDI 解析（tick → 秒，含 tempo map）
@@ -201,6 +202,7 @@ function setEngineState(text, cls) {
 
 const state = {
   songs: [],
+  lib: [],            // 原始 34 首（离线演示的素材池），不含本地存档
   current: null,      // manifest entry
   parsed: null,       // 解析后的 MIDI
   playing: false,
@@ -639,7 +641,8 @@ function fmtKey(k) {
 
 function songTitle(song) {
   if (song.generated && song.badge) {
-    return t("gen.songTitle", { n: String(song.badge).replace(/\D/g, "") });
+    const n = String(song.badge).replace(/\D/g, "");
+    return t(song.demo ? "gen.demoTitle" : "gen.songTitle", { n });
   }
   return song.title;
 }
@@ -648,6 +651,7 @@ function renderSongHead(song) {
   $("songTitle").textContent = songTitle(song);
   const totalNotes = song.tracks.reduce((a, t2) => a + t2.notes, 0);
   $("songTags").innerHTML = [
+    song.demo ? `<span class="tag demo">${t("st.demoTag")}</span>` : "",
     `<span class="tag hi">${fmtKey(song.key)}</span>`,
     `<span class="tag">${Math.round(song.bpm)} BPM</span>`,
     `<span class="tag">${fmt(song.dur)}</span>`,
@@ -894,7 +898,7 @@ function saveGen(song) {
     const rec = {
       id: song.id, badge: song.badge, title: song.title, key: song.key,
       bpm: song.bpm, dur: song.dur, tracks: song.tracks,
-      generated: true, tier: song.tier || "", prompt: song.prompt || "",
+      generated: true, demo: !!song.demo, tier: song.tier || "", prompt: song.prompt || "",
       b64: bufToB64(song.buf),
     };
     const next = [rec, ...arr.filter((x) => x.id !== rec.id)].slice(0, LS_MAX);
@@ -1241,6 +1245,7 @@ async function checkHealth() {
       note.innerHTML = d.queue
         ? t("gen.onlineQueue", { dev: d.device, q: d.queue })
         : t("gen.online", { dev: d.device });
+      $("genGoText").textContent = genLabel();
     } else if (d.loading) {
       note.textContent = t("gen.loading");
     } else {
@@ -1249,6 +1254,7 @@ async function checkHealth() {
   } catch (e) {
     gen.online = false;
     note.innerHTML = offlineNote();
+    $("genGoText").textContent = genLabel();
   }
 }
 
@@ -1262,7 +1268,7 @@ function offlineNote() {
   const addr = API_BASE || (LANG === "zh" ? "同源" : "same origin");
   return isLocalHost()
     ? t("gen.offlineLocal", { addr })
-    : t("gen.offlineWeb");
+    : t("gen.demoNote");
 }
 
 /* ---------------------------------------------------------------- 进度 */
@@ -1275,7 +1281,7 @@ function genNoteIdle(hits) {
   } else if (gen.online === true) {
     note.innerHTML = t("gen.online", { dev: gen.device || "cuda" });
   } else if (gen.online === false) {
-    note.innerHTML = t("gen.retrying", { addr: API_BASE || (LANG === "zh" ? "同源" : "same origin") });
+    note.innerHTML = offlineNote();
   } else {
     note.textContent = t("gen.connecting");
   }
@@ -1310,6 +1316,8 @@ function paintProgress(d, elapsed) {
 /* ---------------------------------------------------------------- 提交 */
 async function submitGen() {
   if (gen.busy) return;
+  // 还没探过后端就先探一次，免得把演示当正片
+  if (gen.online === null) await checkHealth();
 
   const raw = $("prompt").value.trim();
   let hits = [];
@@ -1352,6 +1360,12 @@ async function submitGen() {
     $("genTimer").textContent = ((performance.now() - gen.t0) / 1000).toFixed(1) + "s";
   }, 100);
 
+  // 没有推理后端就走离线演示：不报错，用仓库自带的素材重排一首出来
+  if (gen.online !== true) {
+    await runDemo({ bpm, energy, seed, instruments, prompt: raw, hits });
+    return;
+  }
+
   try {
     const r = await fetch(api("/api/generate"), {
       method: "POST",
@@ -1369,6 +1383,66 @@ async function submitGen() {
   }
 }
 
+/* ---------------------------------------------------------------- 离线演示 */
+/**
+ * 没有后端时的生成：拿仓库自带的 34 首当素材，按当前参数（调性 / BPM / 档位 /
+ * 配器 / 能量 / 种子）重排出一首。界面上标注「演示」，不冒充模型输出。
+ */
+async function runDemo(p) {
+  const st = $("genStatus");
+  const nPh = (TIERS.find((x) => x.id === gen.tier) || TIERS[0]).n;
+  st.className = "gen-status";
+  st.textContent = t("gen.demoRun", { cur: 0, total: nPh });
+  $("genGoText").textContent = t("c.genBusy");
+  $("genGoText").dataset.state = "busy";
+
+  const params = {
+    bpm: p.bpm, key: gen.key, seed: p.seed, energy: p.energy,
+    tier: gen.tier, phrases: nPh, instruments: p.instruments, prompt: p.prompt,
+  };
+  gen.lastParams = params;
+
+  try {
+    const res = await demoGenerate(params, {
+      songs: state.lib,
+      parseMidi,
+      getBinary: (id) => getBinary(id),
+      onProgress: (cur, total) => {
+        paintProgress({ status: "running", progress: cur, total }, performance.now() - gen.t0);
+        st.textContent = t("gen.demoRun", { cur, total });
+      },
+    });
+
+    const u8 = res.buffer;
+    const bin = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+    const parsed = parseMidi(bin.slice(0));
+    const song = publishSong(bin, parsed, params, { demo: true });
+    if (!gen.seedPinned) $("genSeed").value = String(newSeed());
+
+    st_done(song, true);
+
+    try {
+      await loadSong(song);
+    } catch (e) {
+      console.warn("[demo] autoplay failed", e);
+      autoPlayFailed = true;
+      toast(t("gen.autoFail", { badge: song.badge, dur: fmt(song.dur) }));
+    }
+  } catch (e) {
+    clearInterval(gen.timer);
+    gen.busy = false;
+    const btn = $("genGo");
+    btn.disabled = false;
+    btn.classList.remove("busy");
+    $("genGoText").textContent = t("c.retry");
+    $("genGoText").dataset.state = "retry";
+    st.className = "gen-status err";
+    st.textContent = t("gen.demoFail", { msg: e.message || String(e) });
+    toast(t("gen.demoFail", { msg: e.message || String(e) }), "err");
+    console.warn("[demo]", e);
+  }
+}
+
 async function pollJob(id) {
   try {
     const r = await fetch(api("/api/job/" + id), { cache: "no-store" });
@@ -1381,6 +1455,42 @@ async function pollJob(id) {
   } catch (e) {
     failGen(e.message || String(e));
   }
+}
+
+/** 把一份 MIDI（真模型产的或离线演示重组的）落成一个曲目对象并推到界面最前面 */
+function publishSong(bin, parsed, p, opts) {
+  const demo = !!(opts && opts.demo);
+  gen.count += 1;
+  const song = {
+    id: (opts && opts.id) || ("demo_" + Date.now().toString(36) + ".mid"),
+    badge: (demo ? "D" : "G") + gen.count,
+    title: t(demo ? "gen.demoTitle" : "gen.songTitle", { n: gen.count }),
+    key: GEN_KEYS[p.key || 0] + " major",
+    bpm: p.bpm || parsed.bpm || 98,
+    dur: parsed.duration,
+    tracks: parsed.tracks.map((t) => ({
+      i: t.index, name: t.name, prog: t.prog, ch: t.ch, drum: t.drum, notes: t.notes.length,
+    })),
+    buf: bin,
+    generated: true,
+    demo,
+    prompt: p.prompt || "",
+    tier: p.tier,
+    insts: p.instruments,
+  };
+  binCache.set(song.id, bin);
+  state.songs.unshift(song);
+  saveGen(song);
+
+  // 先把视觉落下来，绝不因为音频没就绪就白屏
+  state.current = song;
+  renderSongList();
+  renderSongHead(song);
+  applyParsed(parsed);
+  $("rollEmpty").classList.add("hide");
+  const ul = $("songlist");
+  if (ul) ul.scrollTop = 0;
+  return song;
 }
 
 async function finishGen(id, d) {
@@ -1404,37 +1514,9 @@ async function finishGen(id, d) {
   }
 
   const p = gen.lastParams || {};
-  gen.count += 1;
-  const song = {
-    id: "gen_" + id + ".mid",
-    badge: "G" + gen.count,
-    title: t("gen.songTitle", { n: gen.count }),
-    key: GEN_KEYS[p.key || 0] + " major",
-    bpm: parsed.bpm || p.bpm || 98,
-    dur: parsed.duration,
-    tracks: parsed.tracks.map((t) => ({
-      i: t.index, name: t.name, prog: t.prog, ch: t.ch, drum: t.drum, notes: t.notes.length,
-    })),
-    buf: bin,
-    generated: true,
-    prompt: p.prompt || "",
-    tier: p.tier,
-    insts: p.instruments,
-  };
-  binCache.set(song.id, bin);
-  state.songs.unshift(song);
-  saveGen(song);
+  const song = publishSong(bin, parsed, p, { demo: false, id: "gen_" + id + ".mid" });
 
-  // 先把视觉落下来，绝不因为音频没就绪就白屏
-  state.current = song;
-  renderSongList();
-  renderSongHead(song);
-  applyParsed(parsed);
-  $("rollEmpty").classList.add("hide");
-  const ul = $("songlist");
-  if (ul) ul.scrollTop = 0;
-
-  st_done(d, song);
+  st_done(song, false);
 
   // 再尝试起播（失败也不影响上面的显示）
   try {
@@ -1448,7 +1530,7 @@ async function finishGen(id, d) {
 
 let autoPlayFailed = false;
 
-function st_done(d, song) {
+function st_done(song, demo) {
   gen.busy = false;
   const btn = $("genGo");
   btn.disabled = false;
@@ -1457,20 +1539,31 @@ function st_done(d, song) {
   $("genGoText").dataset.state = "again";
   setTimeout(() => {
     if (gen.busy) return;
-    $("genGoText").textContent = t("c.gen");
+    $("genGoText").textContent = genLabel();
     $("genGoText").dataset.state = "gen";
   }, 4200);
   const segs = $("genSegs").children;
   for (let i = 0; i < segs.length; i++) segs[i].classList.add("done");
   const st = $("genStatus");
   st.className = "gen-status ok";
-  st.textContent = t("gen.done", { badge: song.badge, dur: fmt(song.dur) }) +
+  st.textContent = t(demo ? "gen.demoDone" : "gen.done", { badge: song.badge, dur: fmt(song.dur) }) +
     (gen.lastParams ? t("gen.seedTag", { s: gen.lastParams.seed }) : "");
   setTimeout(() => { $("genStrip").classList.add("hide"); }, 6000);
   if (!autoPlayFailed) {
-    toast(t("gen.toast", { badge: song.badge, dur: fmt(song.dur), n: song.tracks.length }));
+    toast(demo
+      ? t("gen.demoToast", { badge: song.badge, dur: fmt(song.dur), n: song.tracks.length })
+      : t("gen.toast", { badge: song.badge, dur: fmt(song.dur), n: song.tracks.length }));
   }
   autoPlayFailed = false;
+}
+
+/** 按钮文字：离线时如实写成「生成演示」，别让人以为真在跑模型 */
+function genLabel() {
+  const el = $("genGoText");
+  if (gen.busy) return t("c.genBusy");
+  if (el && el.dataset.state === "again") return t("c.genAgain");
+  if (el && el.dataset.state === "retry") return t("c.retry");
+  return gen.online === false ? t("c.genDemo") : t("c.gen");
 }
 
 function failGen(msg) {
@@ -1533,11 +1626,7 @@ function relocalize() {
 
   const btn = $("genGoText");
   if (btn) {
-    btn.textContent = gen.busy
-      ? t("c.genBusy")
-      : btn.dataset.state === "again" ? t("c.genAgain")
-      : btn.dataset.state === "retry" ? t("c.retry")
-      : t("c.gen");
+    btn.textContent = genLabel();
   }
 }
 
@@ -1570,6 +1659,7 @@ async function boot() {
 
   const saved = loadGen();
   saved.forEach((s) => binCache.set(s.id, s.buf));
+  state.lib = songs;
   state.songs = [...saved, ...songs];
   gen.count = saved.length;
   renderSongList();

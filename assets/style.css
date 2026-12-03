@@ -786,6 +786,11 @@ main {
   background: var(--navy-soft);
   border-color: #d8e1f8;
 }
+.tag.demo {
+  color: #9a3412;
+  background: #fdf1e7;
+  border-color: #f6d5bd;
+}
 
 .song-actions { display: flex; gap: 6px; flex: 0 0 auto; }
 
