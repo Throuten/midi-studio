@@ -332,6 +332,14 @@ export function setLang(lang) {
   if (lang === LANG) return;
   LANG = lang;
   try { localStorage.setItem(LS_LANG, lang); } catch (e) { /* ignore */ }
+  // 手动点过切换之后把 URL 里的 ?lang= 摘掉，否则刷新又会被它覆盖回去
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.has("lang")) {
+      u.searchParams.delete("lang");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    }
+  } catch (e) { /* ignore */ }
   applyI18n();
   listeners.forEach((fn) => { try { fn(lang); } catch (e) { console.error(e); } });
 }
