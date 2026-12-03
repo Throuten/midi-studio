@@ -1,4 +1,5 @@
 import { WorkletSynthesizer, Sequencer } from "spessasynth_lib";
+import { t, applyI18n, toggleLang, onLangChange, LANG } from "./i18n.js";
 
 /* =========================================================================
  * 1. MIDI 解析（tick → 秒，含 tempo map）
@@ -20,7 +21,7 @@ function parseMidi(arrayBuffer) {
   const tag = () => String.fromCharCode(dv.getUint8(p), dv.getUint8(p + 1),
     dv.getUint8(p + 2), dv.getUint8(p + 3));
 
-  if (tag() !== "MThd") throw new Error("不是合法的 MIDI 文件");
+  if (tag() !== "MThd") throw new Error(t("gen.badMidi"));
   p += 4;
   const hlen = dv.getUint32(p); p += 4;
   const format = dv.getUint16(p); p += 2;
@@ -157,7 +158,7 @@ const engine = {
 function ensureEngine() {
   if (engine.ready) return engine.ready;
   engine.ready = (async () => {
-    setEngineState("启动合成引擎…", "wait");
+    setEngineState(t("eng.boot"), "wait");
     const ctx = new AudioContext({ sampleRate: 48000 });
     await ctx.audioWorklet.addModule("assets/spessasynth_processor.min.js");
 
@@ -166,9 +167,9 @@ function ensureEngine() {
     engine.ctx = ctx;
     engine.synth = synth;
 
-    setEngineState("加载音源 6 MB…", "wait");
+    setEngineState(t("eng.font"), "wait");
     const res = await fetch("assets/TimGM6mb.sf2");
-    if (!res.ok) throw new Error("音源下载失败");
+    if (!res.ok) throw new Error(t("eng.fontFail"));
     const sf = await res.arrayBuffer();
     await synth.soundBankManager.addSoundBank(sf, "gm");
     await synth.isReady;
@@ -176,12 +177,12 @@ function ensureEngine() {
     engine.seq = new Sequencer(synth);
     engine.seq.loopCount = 0;
     engine.ok = true;
-    setEngineState("音频引擎就绪", "ok");
+    setEngineState(t("eng.ready"), "ok");
     return engine;
   })().catch((e) => {
     engine.ok = false;
     engine.error = String(e && e.message || e);
-    setEngineState("引擎启动失败：" + engine.error, "err");
+    setEngineState(t("eng.fail", { msg: engine.error }), "err");
     throw e;
   });
   return engine.ready;
@@ -543,7 +544,7 @@ async function togglePlay() {
     try {
       await loadSong(state.current);
     } catch (e) {
-      toast("音频引擎启动失败：" + (e && e.message || e), "err");
+      toast(t("eng.playFail", { msg: (e && e.message) || e }), "err");
     }
     return;
   }
@@ -579,17 +580,17 @@ function applyMuteState() {
  * ========================================================================= */
 
 const FILTERS = [
-  { id: "all", label: "全部" },
-  { id: "gen", label: "生成的" },
-  { id: "slow", label: "慢速" },
-  { id: "fast", label: "快速" },
+  { id: "all", key: "f.all" },
+  { id: "gen", key: "f.gen" },
+  { id: "slow", key: "f.slow" },
+  { id: "fast", key: "f.fast" },
 ];
 
 function renderFilters() {
   const box = $("filters");
   if (!box) return;
   box.innerHTML = FILTERS.map((f) =>
-    `<button type="button" class="${state.filter === f.id ? "on" : ""}" data-f="${f.id}">${f.label}</button>`).join("");
+    `<button type="button" class="${state.filter === f.id ? "on" : ""}" data-f="${f.id}">${t(f.key)}</button>`).join("");
 }
 
 function renderSongList() {
@@ -606,42 +607,52 @@ function renderSongList() {
   });
 
   if (!items.length) {
-    ul.innerHTML = `<li class="list-empty">${q ? "没找到匹配的曲目" : "还没有曲目"}</li>`;
-    $("libStat").textContent = "0 首";
+    ul.innerHTML = `<li class="list-empty">${q ? t("side.emptyQ") : t("side.empty")}</li>`;
+    $("libStat").textContent = t("hdr.songs", { n: 0 });
     return;
   }
 
   ul.innerHTML = items.map((s) => {
     const on = state.current && state.current.id === s.id ? " on" : "";
+    const nNotes = s.tracks.reduce((a, t2) => a + t2.notes, 0);
     return `<li class="song-item${on}" data-id="${s.id}">
       <span class="si-idx${s.generated ? " gen" : ""}">${s.badge || s.title.replace("No.", "")}</span>
       <span class="si-main">
         <span class="si-title">${Math.round(s.bpm)} BPM · ${fmtKey(s.key)}</span>
-        <span class="si-sub">${s.tracks.length} 轨 · ${s.tracks.reduce((a, t) => a + t.notes, 0)} 音符</span>
+        <span class="si-sub">${t("song.tracks", { n: s.tracks.length })} · ${t("song.notes", { n: nNotes })}</span>
       </span>
       <span class="si-dur">${fmt(s.dur)}</span>
-      ${s.generated ? `<button type="button" class="si-del" data-del="${s.id}" title="删除这首" aria-label="删除">×</button>` : ""}
+      ${s.generated ? `<button type="button" class="si-del" data-del="${s.id}" title="${t("song.del")}" aria-label="${t("song.delAria")}">×</button>` : ""}
     </li>`;
   }).join("");
 
-  $("libStat").textContent = items.length + " 首";
+  $("libStat").textContent = t("hdr.songs", { n: items.length });
 }
 
 function fmtKey(k) {
-  return String(k || "")
-    .replace(/\s*major\b/i, " 大调")
-    .replace(/\s*minor\b/i, " 小调");
+  const s = String(k || "").trim();
+  if (!s) return "";
+  const minor = /minor|小调/.test(s);
+  const root = s.replace(/\s*(major|minor|大调|小调)\s*/gi, "").trim();
+  return root + " " + t(minor ? "key.minor" : "key.major");
+}
+
+function songTitle(song) {
+  if (song.generated && song.badge) {
+    return t("gen.songTitle", { n: String(song.badge).replace(/\D/g, "") });
+  }
+  return song.title;
 }
 
 function renderSongHead(song) {
-  $("songTitle").textContent = song.title;
-  const totalNotes = song.tracks.reduce((a, t) => a + t.notes, 0);
+  $("songTitle").textContent = songTitle(song);
+  const totalNotes = song.tracks.reduce((a, t2) => a + t2.notes, 0);
   $("songTags").innerHTML = [
     `<span class="tag hi">${fmtKey(song.key)}</span>`,
     `<span class="tag">${Math.round(song.bpm)} BPM</span>`,
     `<span class="tag">${fmt(song.dur)}</span>`,
-    `<span class="tag">${song.tracks.length} 轨</span>`,
-    `<span class="tag">${totalNotes} 音符</span>`,
+    `<span class="tag">${t("song.tracks", { n: song.tracks.length })}</span>`,
+    `<span class="tag">${t("song.notes", { n: totalNotes })}</span>`,
   ].join("");
   $("dlBtn").disabled = false;
 }
@@ -661,12 +672,12 @@ function shortName(n) {
 
 function renderMixer(parsed) {
   const box = $("mixer");
-  box.innerHTML = parsed.tracks.map((t, i) => {
+  box.innerHTML = parsed.tracks.map((tr, i) => {
     const color = PALETTE[i % PALETTE.length];
-    const ch = t.notes[0] ? t.notes[0].ch : t.ch;
+    const ch = tr.notes[0] ? tr.notes[0].ch : tr.ch;
     const off = state.muted.has(ch) ? " off" : "";
     const solo = state.solo === ch ? " solo" : "";
-    return `<button type="button" class="track${off}${solo}" style="--tc:${color}" data-ch="${ch}" data-ti="${i}" title="${t.name} · ${t.notes.length} 音符">${shortName(t.name)}</button>`;
+    return `<button type="button" class="track${off}${solo}" style="--tc:${color}" data-ch="${ch}" data-ti="${i}" title="${tr.name} · ${t("song.notes", { n: tr.notes.length })}">${shortName(tr.name)}</button>`;
   }).join("");
 }
 
@@ -805,20 +816,23 @@ function refreshMixerUI() {
 const GEN_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 const TIERS = [
-  { id: "short",  label: "短",   n: 8,  note: "8 段" },
-  { id: "medium", label: "中",   n: 12, note: "12 段" },
-  { id: "long",   label: "长",   n: 16, note: "16 段" },
-  { id: "full",   label: "完整", n: 24, note: "24 段" },
+  { id: "short",  n: 8 },
+  { id: "medium", n: 12 },
+  { id: "long",   n: 16 },
+  { id: "full",   n: 24 },
 ];
 
 const INSTRUMENTS = [
-  { id: "drums",   name: "鼓",     color: "#2b2f38" },
-  { id: "bass",    name: "贝斯",   color: "#7c5fa8" },
-  { id: "pizz",    name: "拨弦",   color: "#8b3a6b" },
-  { id: "arp",     name: "吉他",   color: "#b34a4b" },
-  { id: "strings", name: "弦乐",   color: "#c98a3f" },
-  { id: "vln",     name: "小提琴", color: "#4d7ca8" },
+  { id: "drums",   color: "#2b2f38" },
+  { id: "bass",    color: "#7c5fa8" },
+  { id: "pizz",    color: "#8b3a6b" },
+  { id: "arp",     color: "#b34a4b" },
+  { id: "strings", color: "#c98a3f" },
+  { id: "vln",     color: "#4d7ca8" },
 ];
+
+const instName = (id) => t("inst." + id);
+const tierName = (id) => t("tier." + id);
 
 // 后端地址：?api=http://... 显式指定（会记住）；本地开发走 18000；线上同源相对路径
 const API_BASE = (() => {
@@ -849,6 +863,7 @@ const gen = {
   device: "",
   seedPinned: false,
   lastParams: null,
+  hits: [],
 };
 
 /* ---------------------------------------------------------------- 本地存档 */
@@ -909,7 +924,7 @@ function removeGen(id) {
   binCache.delete(id);
   const wasCurrent = state.current && state.current.id === id;
   state.songs = state.songs.filter((s) => s.id !== id);
-  toast("已删除这首存档");
+  toast(t("gen.deleted"));
 
   if (!wasCurrent) { renderSongList(); return; }
 
@@ -945,16 +960,16 @@ function toast(msg, kind) {
 // 这套模型的条件通道只有 BPM / 调性 / 能量 / 段落结构 / 配器，
 // 所以提示词能做的就是把自然语言映射到这五个维度，不做「随机许愿」。
 const MOOD_RULES = [
-  { re: /(温柔|温暖|抒情|安静|柔和|舒缓|soft|calm|gentle|warm|mellow|chill)/i, bpm: 82, energy: 0.86, tag: "柔和" },
-  { re: /(悲伤|忧郁|哀伤|sad|melanchol|somber|dark)/i, bpm: 72, energy: 0.78, tag: "沉郁" },
-  { re: /(欢快|明快|开心|活泼|快乐|happy|bright|cheerful|upbeat|joyful)/i, bpm: 122, energy: 1.10, tag: "明快" },
-  { re: /(史诗|壮阔|激昂|激烈|燃|震撼|epic|intense|dramatic|powerful|cinematic)/i, bpm: 136, energy: 1.24, tag: "史诗" },
-  { re: /(摇滚|rock|metal|金属|grunge)/i, bpm: 132, energy: 1.20, tag: "摇滚" },
-  { re: /(电子|edm|electronic|synth|舞曲|electro)/i, bpm: 126, energy: 1.14, tag: "电子" },
-  { re: /(古典|classical|巴洛克|交响|orchestr|chamber)/i, bpm: 88, energy: 0.96, tag: "古典" },
-  { re: /(爵士|jazz|swing|蓝调)/i, bpm: 108, energy: 0.94, tag: "爵士" },
-  { re: /(慢歌|慢板|ballad|slow)/i, bpm: 74, energy: 0.82, tag: "慢板" },
-  { re: /(快歌|快速|急促|fast|driving|uptempo)/i, bpm: 134, energy: 1.16, tag: "快板" },
+  { re: /(温柔|温暖|抒情|安静|柔和|舒缓|soft|calm|gentle|warm|mellow|chill)/i, bpm: 82, energy: 0.86, tag: "mood.soft" },
+  { re: /(悲伤|忧郁|哀伤|sad|melanchol|somber|dark)/i, bpm: 72, energy: 0.78, tag: "mood.sad" },
+  { re: /(欢快|明快|开心|活泼|快乐|happy|bright|cheerful|upbeat|joyful)/i, bpm: 122, energy: 1.10, tag: "mood.bright" },
+  { re: /(史诗|壮阔|激昂|激烈|燃|震撼|epic|intense|dramatic|powerful|cinematic)/i, bpm: 136, energy: 1.24, tag: "mood.epic" },
+  { re: /(摇滚|rock|metal|金属|grunge)/i, bpm: 132, energy: 1.20, tag: "mood.rock" },
+  { re: /(电子|edm|electronic|synth|舞曲|electro)/i, bpm: 126, energy: 1.14, tag: "mood.elec" },
+  { re: /(古典|classical|巴洛克|交响|orchestr|chamber)/i, bpm: 88, energy: 0.96, tag: "mood.classical" },
+  { re: /(爵士|jazz|swing|蓝调)/i, bpm: 108, energy: 0.94, tag: "mood.jazz" },
+  { re: /(慢歌|慢板|ballad|slow)/i, bpm: 74, energy: 0.82, tag: "mood.ballad" },
+  { re: /(快歌|快速|急促|fast|driving|uptempo)/i, bpm: 134, energy: 1.16, tag: "mood.fast" },
 ];
 
 const INST_RULES = [
@@ -971,10 +986,11 @@ const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7,
 function parsePrompt(text) {
   const out = { bpm: null, energy: null, key: null, tier: null, insts: null, tag: null, sec: null };
   if (!text) return out;
-  const t = " " + text.toLowerCase() + " ";
+  // 注意：这里不能叫 t，t() 是翻译函数
+  const q = " " + text.toLowerCase() + " ";
 
   // 明确的 BPM
-  const bm = t.match(/(\d{2,3})\s*(?:bpm|拍|beats?)/i);
+  const bm = q.match(/(\d{2,3})\s*(?:bpm|拍|beats?)/i);
   if (bm) {
     const v = Number(bm[1]);
     if (v >= 50 && v <= 200) out.bpm = v;
@@ -982,7 +998,7 @@ function parsePrompt(text) {
 
   // 情绪 / 风格
   for (const r of MOOD_RULES) {
-    if (r.re.test(t)) {
+    if (r.re.test(q)) {
       if (out.bpm == null) out.bpm = r.bpm;
       out.energy = r.energy;
       out.tag = r.tag;
@@ -991,8 +1007,8 @@ function parsePrompt(text) {
   }
 
   // 时长
-  const mm = t.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*(?:分钟|分整|分|min(?:ute)?s?)/i);
-  const sm = t.match(/(\d+)\s*(?:秒钟|秒|sec(?:ond)?s?)/i);
+  const mm = q.match(/(\d+(?:\.\d+)?|[一二两三四五六七八九十])\s*(?:分钟|分整|分|min(?:ute)?s?)/i);
+  const sm = q.match(/(\d+)\s*(?:秒钟|秒|sec(?:ond)?s?)/i);
   let secs = null;
   if (mm) {
     const raw = mm[1];
@@ -1006,7 +1022,7 @@ function parsePrompt(text) {
   if (secs) out.sec = secs;
 
   // 调性（模型只有大调）
-  const km = t.match(/([a-g])\s*#?\s*(?:大调|major|maj)/i) || t.match(/(?:in|key of)\s+([a-g])\s*#?/i);
+  const km = q.match(/([a-g])\s*#?\s*(?:大调|major|maj)/i) || q.match(/(?:in|key of)\s+([a-g])\s*#?/i);
   if (km) {
     const letter = km[1].toUpperCase();
     const sharp = /#/.test(km[0]);
@@ -1016,7 +1032,7 @@ function parsePrompt(text) {
 
   // 配器
   const ids = new Set();
-  for (const r of INST_RULES) if (r.re.test(t)) r.ids.forEach((x) => ids.add(x));
+  for (const r of INST_RULES) if (r.re.test(q)) r.ids.forEach((x) => ids.add(x));
   if (ids.size) out.insts = Array.from(ids);
 
   return out;
@@ -1044,26 +1060,28 @@ function applyPrompt(p) {
     const el = $("genEnergy");
     el.value = String(Math.max(60, Math.min(140, Math.round(p.energy * 100 / 5) * 5)));
     el.dispatchEvent(new Event("input"));
-    hits.push("能量 " + (Number(el.value) / 100).toFixed(2));
+    hits.push(t("hits.energy", { v: (Number(el.value) / 100).toFixed(2) }));
   }
   if (p.key != null) {
     gen.key = p.key;
     $("genKeys").querySelectorAll(".key-chip").forEach((b) => {
       b.classList.toggle("on", Number(b.dataset.k) === p.key);
     });
-    hits.push(GEN_KEYS[p.key] + " 大调");
+    hits.push(t("hits.key", { k: GEN_KEYS[p.key] }));
   }
   if (p.insts) {
     // 只加不减：提示词里点到的乐器并入当前勾选，避免无意关掉手动配置
     p.insts.forEach((x) => gen.insts.add(x));
     syncInstUI();
-    hits.push("配器 " + INSTRUMENTS.filter((i) => gen.insts.has(i.id)).map((i) => i.name).join("+"));
+    hits.push(t("hits.inst", {
+      list: INSTRUMENTS.filter((i) => gen.insts.has(i.id)).map((i) => instName(i.id)).join("+"),
+    }));
   }
   if (p.sec) {
     const bpm = Number($("genBpm").value);
     const tier = tierForSeconds(p.sec, bpm);
     setTier(tier);
-    hits.push("时长 " + fmt(p.sec) + " → " + TIERS.find((t) => t.id === tier).label + "档");
+    hits.push(t("hits.dur", { dur: fmt(p.sec), tier: tierName(tier) }));
   } else if (p.bpm != null && p.bpm !== 98) {
     // 只调了速度时，保持档位不变
   }
@@ -1083,27 +1101,32 @@ function updateTierTimes() {
   const bpm = Number($("genBpm").value) || 98;
   const nodes = $("tierGroup").querySelectorAll("button");
   nodes.forEach((b) => {
-    const t = TIERS.find((x) => x.id === b.dataset.tier);
-    if (!t) return;
-    const s = Math.round((t.n * 960) / bpm);
+    const tier = TIERS.find((x) => x.id === b.dataset.tier);
+    if (!tier) return;
+    const s = Math.round((tier.n * 960) / bpm);
+    const lab = b.querySelector("b");
+    const note = b.querySelector("i");
     const sEl = b.querySelector(".tlen");
+    if (lab) lab.textContent = tierName(tier.id);
+    if (note) note.textContent = t("tier.n", { n: tier.n });
     if (sEl) sEl.textContent = fmt(s);
   });
-  const cur = TIERS.find((t) => t.id === gen.tier) || TIERS[0];
+  const cur = TIERS.find((x) => x.id === gen.tier) || TIERS[0];
   // 每段 4 小节；右边这个提示说清结构，别再重复按钮上的段数/时长
-  $("tierHint").textContent = `4 小节/段 · 共 ${cur.n * 4} 小节`;
+  $("tierHint").textContent = t("c.tierHint", { bars: cur.n * 4 });
 }
 
 function syncInstUI() {
   $("instGroup").querySelectorAll(".inst").forEach((b) => {
     b.classList.toggle("on", gen.insts.has(b.dataset.id));
+    b.textContent = instName(b.dataset.id);
   });
   const n = gen.insts.size;
   $("instHint").textContent = n === INSTRUMENTS.length
-    ? "6 件全开 · 旋律与钢琴伴奏始终生成"
+    ? t("c.instAll")
     : n === 0
-      ? "仅旋律 + 钢琴伴奏"
-      : n + " 件 · 旋律与钢琴伴奏始终生成";
+      ? t("c.instNone")
+      : t("c.instSome", { n });
 }
 
 function buildGenUI() {
@@ -1125,7 +1148,7 @@ function buildGenUI() {
 
   // 乐器
   $("instGroup").innerHTML = INSTRUMENTS.map((i) =>
-    `<button type="button" class="inst on" data-id="${i.id}" style="--tc:${i.color}">${i.name}</button>`).join("");
+    `<button type="button" class="inst on" data-id="${i.id}" style="--tc:${i.color}">${instName(i.id)}</button>`).join("");
   $("instGroup").addEventListener("click", (e) => {
     const b = e.target.closest(".inst");
     if (!b) return;
@@ -1136,14 +1159,7 @@ function buildGenUI() {
   syncInstUI();
 
   // 快捷提示词
-  const QUICK = [
-    "温柔的大提琴与钢琴，慢速，两分钟",
-    "史诗感弦乐，激烈，三分钟",
-    "轻快吉他流行曲，带鼓和贝斯",
-    "安静的钢琴独奏小品，90 BPM",
-  ];
-  $("quickChips").innerHTML = QUICK.map((q) =>
-    `<button type="button" class="quick">${q}</button>`).join("");
+  renderQuickChips();
   $("quickChips").addEventListener("click", (e) => {
     const b = e.target.closest(".quick");
     if (!b || gen.busy) return;
@@ -1213,7 +1229,7 @@ function renderSegs(n) {
 async function checkHealth() {
   const note = $("genNote");
   if (gen.online === true) {
-    note.innerHTML = `推理服务在线 · <code>${gen.device || "cuda"}</code> · 关闭页面不中断已提交任务`;
+    note.innerHTML = t("gen.online", { dev: gen.device || "cuda" });
     return;
   }
   try {
@@ -1222,11 +1238,13 @@ async function checkHealth() {
     gen.device = d.device || "";
     if (d.ready) {
       gen.online = true;
-      note.innerHTML = `推理服务在线 · <code>${d.device}</code>${d.queue ? " · 排队 " + d.queue : ""}`;
+      note.innerHTML = d.queue
+        ? t("gen.onlineQueue", { dev: d.device, q: d.queue })
+        : t("gen.online", { dev: d.device });
     } else if (d.loading) {
-      note.textContent = "推理服务启动中，模型加载约 5 秒…";
+      note.textContent = t("gen.loading");
     } else {
-      note.innerHTML = `<span class="err">服务异常：${d.error || "模型未就绪"}</span>`;
+      note.innerHTML = `<span class="err">${t("gen.err", { msg: d.error || t("gen.notReady") })}</span>`;
     }
   } catch (e) {
     gen.online = false;
@@ -1241,28 +1259,30 @@ function isLocalHost() {
 }
 
 function offlineNote() {
+  const addr = API_BASE || (LANG === "zh" ? "同源" : "same origin");
   return isLocalHost()
-    ? `未连上推理服务 <code>${API_BASE || "同源"}</code> · 本地先跑 <code>python start.py</code>，或用 <code>?api=https://…</code> 指定地址`
-    : `在线版只有预生成案例（点开即听、可下载）· 想自己生成需要模型权重和 GPU，见 <a href="https://github.com/Throuten/midi-studio" target="_blank" rel="noopener">GitHub 说明</a>，或加 <code>?api=你的地址</code> 指向自己的推理服务`;
+    ? t("gen.offlineLocal", { addr })
+    : t("gen.offlineWeb");
 }
 
 /* ---------------------------------------------------------------- 进度 */
 // 提交时下方的提示行：有时间就报解析结果，没时间就按真实在线状态说话
 function genNoteIdle(hits) {
   const note = $("genNote");
+  gen.hits = hits && hits.length ? hits.slice() : [];
   if (hits && hits.length) {
-    note.innerHTML = "提示词解析 → " + hits.join(" · ");
+    note.innerHTML = t("gen.hint") + hits.join(" · ");
   } else if (gen.online === true) {
-    note.innerHTML = `推理服务在线 · <code>${gen.device || "cuda"}</code> · 关闭页面不中断已提交任务`;
+    note.innerHTML = t("gen.online", { dev: gen.device || "cuda" });
   } else if (gen.online === false) {
-    note.innerHTML = `未连上推理服务 <code>${API_BASE || "同源"}</code> · 正在尝试连接…`;
+    note.innerHTML = t("gen.retrying", { addr: API_BASE || (LANG === "zh" ? "同源" : "same origin") });
   } else {
-    note.textContent = "正在连接推理服务…";
+    note.textContent = t("gen.connecting");
   }
 }
 
 function paintProgress(d, elapsed) {
-  const total = d.total || (TIERS.find((t) => t.id === gen.tier) || TIERS[0]).n;
+  const total = d.total || (TIERS.find((x) => x.id === gen.tier) || TIERS[0]).n;
   const segs = $("genSegs").children;
   if (segs.length !== total) renderSegs(total);
   const cur = d.progress || 0;
@@ -1272,16 +1292,17 @@ function paintProgress(d, elapsed) {
     el.classList.toggle("now", i === cur && d.status === "running");
   }
   if (d.status === "queued") {
-    $("genStatus").textContent = "排队中…";
+    $("genStatus").textContent = t("c.queued");
   } else if (d.status === "running") {
     let eta = "";
     if (cur > 0 && elapsed > 3000) {
       const remain = (elapsed / cur) * (total - cur) / 1000;
-      eta = " · 约剩 " + (remain >= 60
-        ? Math.floor(remain / 60) + " 分 " + Math.round(remain % 60) + " 秒"
-        : Math.round(remain) + " 秒");
+      const left = remain >= 60
+        ? t("gen.etaMin", { m: Math.floor(remain / 60), s: Math.round(remain % 60) })
+        : t("gen.etaSec", { s: Math.round(remain) });
+      eta = t("gen.eta", { t: left });
     }
-    $("genStatus").textContent = `生成中 ${cur}/${total} 段${eta}`;
+    $("genStatus").textContent = t("gen.running", { cur, total }) + eta;
   }
   $("genTimer").textContent = (elapsed / 1000).toFixed(1) + "s";
 }
@@ -1315,14 +1336,16 @@ async function submitGen() {
   const btn = $("genGo");
   btn.disabled = true;
   btn.classList.add("busy");
-  $("genGoText").textContent = "生成中";
+  $("genGoText").textContent = t("c.genBusy");
+  $("genGoText").dataset.state = "busy";
   $("genStrip").classList.remove("hide");
   const st = $("genStatus");
   st.className = "gen-status";
-  st.textContent = "提交中…";
+  st.textContent = t("gen.submitting");
   genNoteIdle(hits);
-  renderSegs((TIERS.find((t) => t.id === gen.tier) || TIERS[0]).n);
-  paintProgress({ status: "queued", progress: 0, total: (TIERS.find((t) => t.id === gen.tier) || TIERS[0]).n }, 0);
+  const nPh = (TIERS.find((x) => x.id === gen.tier) || TIERS[0]).n;
+  renderSegs(nPh);
+  paintProgress({ status: "queued", progress: 0, total: nPh }, 0);
 
   clearInterval(gen.timer);
   gen.timer = setInterval(() => {
@@ -1351,7 +1374,7 @@ async function pollJob(id) {
     const r = await fetch(api("/api/job/" + id), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
-    if (d.status === "error") throw new Error(d.error || "生成失败");
+    if (d.status === "error") throw new Error(d.error || t("gen.failed"));
     if (d.status === "done") { await finishGen(id, d); return; }
     paintProgress(d, performance.now() - gen.t0);
     gen.poller = setTimeout(() => pollJob(id), 800);
@@ -1368,7 +1391,7 @@ async function finishGen(id, d) {
   try {
     bin = await fetch(api(d.midi)).then((r) => r.arrayBuffer());
   } catch (e) {
-    failGen("曲子已生成，但取回失败：" + (e.message || e));
+    failGen(t("gen.fetchFail", { msg: e.message || e }));
     return;
   }
 
@@ -1376,7 +1399,7 @@ async function finishGen(id, d) {
   try {
     parsed = parseMidi(bin.slice(0));
   } catch (e) {
-    failGen("解析 MIDI 失败：" + (e.message || e));
+    failGen(t("gen.parseFail", { msg: e.message || e }));
     return;
   }
 
@@ -1385,8 +1408,8 @@ async function finishGen(id, d) {
   const song = {
     id: "gen_" + id + ".mid",
     badge: "G" + gen.count,
-    title: `生成曲 G${gen.count}`,
-    key: GEN_KEYS[p.key || 0] + " 大调",
+    title: t("gen.songTitle", { n: gen.count }),
+    key: GEN_KEYS[p.key || 0] + " major",
     bpm: parsed.bpm || p.bpm || 98,
     dur: parsed.duration,
     tracks: parsed.tracks.map((t) => ({
@@ -1417,28 +1440,37 @@ async function finishGen(id, d) {
   try {
     await loadSong(song);
   } catch (e) {
-    console.warn("[gen] 自动播放失败", e);
-    toast(`已生成 ${song.badge} · ${fmt(song.dur)}（音频引擎未就绪，点播放重试）`);
+    console.warn("[gen] autoplay failed", e);
+    autoPlayFailed = true;
+    toast(t("gen.autoFail", { badge: song.badge, dur: fmt(song.dur) }));
   }
 }
+
+let autoPlayFailed = false;
 
 function st_done(d, song) {
   gen.busy = false;
   const btn = $("genGo");
   btn.disabled = false;
   btn.classList.remove("busy");
-  $("genGoText").textContent = "再生成";
-  setTimeout(() => { if (!gen.busy) $("genGoText").textContent = "生成"; }, 4200);
+  $("genGoText").textContent = t("c.genAgain");
+  $("genGoText").dataset.state = "again";
+  setTimeout(() => {
+    if (gen.busy) return;
+    $("genGoText").textContent = t("c.gen");
+    $("genGoText").dataset.state = "gen";
+  }, 4200);
   const segs = $("genSegs").children;
   for (let i = 0; i < segs.length; i++) segs[i].classList.add("done");
   const st = $("genStatus");
   st.className = "gen-status ok";
-  st.textContent = `完成 · ${song.badge} · ${fmt(song.dur)}` +
-    (gen.lastParams ? ` · 种子 ${gen.lastParams.seed}` : "");
+  st.textContent = t("gen.done", { badge: song.badge, dur: fmt(song.dur) }) +
+    (gen.lastParams ? t("gen.seedTag", { s: gen.lastParams.seed }) : "");
   setTimeout(() => { $("genStrip").classList.add("hide"); }, 6000);
-  if (!/音频引擎未就绪/.test($("toast").textContent)) {
-    toast(`已生成 ${song.badge} · ${fmt(song.dur)} · ${song.tracks.length} 轨`);
+  if (!autoPlayFailed) {
+    toast(t("gen.toast", { badge: song.badge, dur: fmt(song.dur), n: song.tracks.length }));
   }
+  autoPlayFailed = false;
 }
 
 function failGen(msg) {
@@ -1447,12 +1479,13 @@ function failGen(msg) {
   const btn = $("genGo");
   btn.disabled = false;
   btn.classList.remove("busy");
-  $("genGoText").textContent = "重试";
+  $("genGoText").textContent = t("c.retry");
+  $("genGoText").dataset.state = "retry";
   $("genStrip").classList.remove("hide");
   const st = $("genStatus");
   st.className = "gen-status err";
-  st.textContent = "失败：" + msg;
-  toast("生成失败：" + msg, "err");
+  st.textContent = t("gen.fail", { msg });
+  toast(t("gen.failToast", { msg }), "err");
   // 网络层失败（连不上后端）顺手把联网状态刷新成真实值，别让下面那行继续撒谎
   if (/Failed to fetch|NetworkError|load failed|fetch failed/i.test(msg)) {
     gen.online = false;
@@ -1461,10 +1494,66 @@ function failGen(msg) {
 }
 
 /* =========================================================================
- * 8. 启动
+ * 8. 语言切换
+ * ========================================================================= */
+
+function renderQuickChips() {
+  const box = $("quickChips");
+  if (!box) return;
+  box.innerHTML = [1, 2, 3, 4].map((i) =>
+    `<button type="button" class="quick">${t("quick." + i)}</button>`).join("");
+}
+
+/** 切语言后，把 JS 动态渲染过的部分整体重画一遍 */
+function relocalize() {
+  // 引擎徽标按真实状态重说一遍，别硬写成「就绪」
+  if (engine.ok) setEngineState(t("eng.ready"), "ok");
+  else if (engine.error) setEngineState(t("eng.fail", { msg: engine.error }), "err");
+  else if (!engine.ready) setEngineState(t("hdr.engineIdle"), "");
+
+  renderFilters();
+  renderSongList();
+  if (state.current) renderSongHead(state.current);
+
+  setTier(gen.tier);
+  syncInstUI();
+  renderQuickChips();
+
+  if (gen.hits.length) genNoteIdle(gen.hits);
+  else if (gen.online === null) genNoteIdle([]);
+  else checkHealth();
+
+  if (state.songs.length) {
+    $("rollEmpty").innerHTML = state.current ? t("st.empty") : t("st.emptyAlt");
+  }
+
+  // 用户已经打进去的搜索词不覆盖，空着才跟着语言变
+  const sp = $("search");
+  if (sp && !sp.value) sp.setAttribute("placeholder", t("side.search"));
+
+  const btn = $("genGoText");
+  if (btn) {
+    btn.textContent = gen.busy
+      ? t("c.genBusy")
+      : btn.dataset.state === "again" ? t("c.genAgain")
+      : btn.dataset.state === "retry" ? t("c.retry")
+      : t("c.gen");
+  }
+}
+
+function setupLang() {
+  const btn = $("langBtn");
+  if (btn) btn.addEventListener("click", toggleLang);
+  onLangChange(relocalize);
+}
+
+/* =========================================================================
+ * 9. 启动
  * ========================================================================= */
 
 async function boot() {
+  applyI18n();
+  setupLang();
   setupRoll();
   bindUI();
   buildGenUI();
@@ -1474,8 +1563,8 @@ async function boot() {
     songs = await fetch("assets/manifest.json", { cache: "no-store" }).then((r) => r.json());
   } catch (e) {
     console.error(e);
-    $("songlist").innerHTML = `<li class="list-empty">曲库读取失败<br>请用 http 打开（<code>python start.py</code>）</li>`;
-    $("genNote").innerHTML = `<span class="err">曲库读取失败：${e.message || e}</span>`;
+    $("songlist").innerHTML = `<li class="list-empty">${t("boot.fail")}</li>`;
+    $("genNote").innerHTML = `<span class="err">${t("boot.failNote", { msg: e.message || e })}</span>`;
     return;
   }
 
@@ -1488,7 +1577,7 @@ async function boot() {
   if (state.songs.length) {
     try { await previewSong(state.songs[0]); }
     catch (e) { console.error(e); }
-    $("rollEmpty").textContent = "按空格播放，或输入一句话生成新曲";
+    $("rollEmpty").innerHTML = t("st.emptyAlt");
   }
 }
 

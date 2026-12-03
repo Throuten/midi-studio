@@ -1,5 +1,7 @@
 # MIDI Studio
 
+[English](README.en.md) · **中文**
+
 符号音乐生成系统的在线工作站：一句话描述 → 三阶段 LoRA 生成多轨 MIDI → 浏览器内实时合成试听、看 piano roll、下载 `.mid` 进 DAW 继续编辑。
 
 ## 模型
