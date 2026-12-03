@@ -54,6 +54,10 @@
       <span class="quick-label" data-i18n="c.try">试试</span>
       <div class="quick-chips" id="quickChips"></div>
       <button type="button" class="param-toggle" id="paramToggle" aria-expanded="false">
+        <svg viewBox="0 0 24 24" class="ico-sliders">
+          <path d="M4 7.5h9M18.5 7.5H20M4 16.5h3M12.5 16.5H20"/>
+          <circle cx="15.5" cy="7.5" r="2.1"/><circle cx="9.5" cy="16.5" r="2.1"/>
+        </svg>
         <span data-i18n="c.params">参数</span>
         <svg viewBox="0 0 24 24" class="chev"><path d="M7 10l5 5 5-5"/></svg>
       </button>
@@ -150,6 +154,10 @@
         <span class="tools-label" data-i18n="st.tracksLabel">显示</span>
         <div class="mixer" id="mixer"></div>
         <button class="link-btn" id="unmuteAll" data-i18n="st.unmute">全部恢复</button>
+        <button class="link-btn focus-chip" id="focusChip" hidden>
+          <span id="focusChipText"></span>
+          <svg viewBox="0 0 24 24" class="ico-x" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
       </div>
 
       <div class="roll-wrap" id="rollWrap">

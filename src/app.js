@@ -208,6 +208,7 @@ const state = {
   playing: false,
   muted: new Set(),   // channel 集合
   solo: null,         // channel 或 null
+  focus: null,        // track 序号：卷帘只看这一轨，null 为全部
   loop: false,
   rate: 1,
   filter: "all",
@@ -223,6 +224,7 @@ const $ = (id) => document.getElementById(id);
 const roll = {
   canvas: null, ctx: null, dpr: 1, w: 0, h: 0,
   lo: 36, hi: 84,
+  full: null,         // 整首的音域，退出单轨查看时回退到这里
   used: new Set(),
   playT: 0,
   raf: 0,
@@ -386,12 +388,15 @@ function drawRoll() {
   }
 
   // 音符
+  const focusTi = state.focus;
   const muteAll = state.solo !== null;
   for (let ti = 0; ti < parsed.tracks.length; ti++) {
+    if (focusTi !== null && ti !== focusTi) continue;
     const tr = parsed.tracks[ti];
     const color = PALETTE[ti % PALETTE.length];
     const ch = tr.notes[0] ? tr.notes[0].ch : tr.ch;
-    const isMuted = muteAll ? state.solo !== ch : state.muted.has(ch);
+    // 单轨查看时不再按静音变淡，否则点开一条已静音的轨就是一片灰
+    const isMuted = focusTi !== null ? false : (muteAll ? state.solo !== ch : state.muted.has(ch));
     const active = !isMuted;
 
     for (const n of tr.notes) {
@@ -400,10 +405,11 @@ function drawRoll() {
       const rowTop = top + (hi - n.p) * rowH;
       const isLead = ti === 0;
       const isAcc = ti === 1;
-      const hgt = Math.max(2.1, rowH * (isLead ? 0.68 : isAcc ? 0.44 : 0.5));
+      const hgt = Math.max(2.1, rowH * (focusTi !== null ? 0.62 : isLead ? 0.68 : isAcc ? 0.44 : 0.5));
       const y = rowTop + (rowH - hgt) / 2;
 
-      const base = isLead ? 0.88 + (n.v / 127) * 0.12
+      const base = focusTi !== null ? 0.9 + (n.v / 127) * 0.1
+                 : isLead ? 0.88 + (n.v / 127) * 0.12
                  : isAcc ? 0.46 + (n.v / 127) * 0.20
                  : 0.64 + (n.v / 127) * 0.28;
       c.globalAlpha = active ? base : base * 0.22;
@@ -514,13 +520,28 @@ async function previewSong(song) {
 
 function applyParsed(parsed) {
   state.parsed = parsed;
-  const rng = computePitchRange(parsed);
-  roll.lo = rng.lo; roll.hi = rng.hi; roll.used = rng.used;
+  state.focus = null;
+  roll.full = computePitchRange(parsed);
+  roll.lo = roll.full.lo; roll.hi = roll.full.hi; roll.used = roll.full.used;
   roll.playT = 0;
   renderMixer(parsed);
   refreshMixerUI();
   drawRoll();
   updateTimeUI(0);
+}
+
+/** 只看某一轨（ti=null 看全部）：音域也收到这一轨自己的范围，音符才铺得开 */
+function setFocus(ti) {
+  const parsed = state.parsed;
+  if (!parsed) return;
+  const next = ti === null || !parsed.tracks[ti] ? null : ti;
+  state.focus = next;
+  const rng = next === null
+    ? roll.full
+    : computePitchRange({ tracks: [parsed.tracks[next]] });
+  roll.lo = rng.lo; roll.hi = rng.hi; roll.used = rng.used;
+  refreshMixerUI();
+  drawRoll();
 }
 
 const binCache = new Map();
@@ -681,7 +702,10 @@ function renderMixer(parsed) {
     const ch = tr.notes[0] ? tr.notes[0].ch : tr.ch;
     const off = state.muted.has(ch) ? " off" : "";
     const solo = state.solo === ch ? " solo" : "";
-    return `<button type="button" class="track${off}${solo}" style="--tc:${color}" data-ch="${ch}" data-ti="${i}" title="${tr.name} · ${t("song.notes", { n: tr.notes.length })}">${shortName(tr.name)}</button>`;
+    const name = shortName(tr.name);
+    const tip = t("st.trackTip", { name: tr.name, n: tr.notes.length });
+    return `<button type="button" class="track${off}${solo}" style="--tc:${color}" data-ch="${ch}" data-ti="${i}" title="${tip}">` +
+      `<span class="tr-mute" data-mute="${ch}" title="${t("st.mute")}" aria-label="${t("st.mute")}"></span>${name}</button>`;
   }).join("");
 }
 
@@ -759,26 +783,42 @@ function bindUI() {
     if (tmp) setTimeout(() => URL.revokeObjectURL(tmp), 4000);
   });
 
-  // mixer：单击静音，双击独奏
+  // mixer：单击轨名只看这一轨，点左侧圆点静音，双击独奏
   $("mixer").addEventListener("click", (e) => {
     const el = e.target.closest(".track");
     if (!el) return;
-    const ch = Number(el.dataset.ch);
-    if (state.muted.has(ch)) state.muted.delete(ch); else state.muted.add(ch);
-    refreshMixerUI();
-    applyMuteState();
+    const mute = e.target.closest(".tr-mute");
+    if (mute) {
+      e.stopPropagation();
+      const ch = Number(mute.dataset.mute);
+      if (state.muted.has(ch)) state.muted.delete(ch); else state.muted.add(ch);
+      refreshMixerUI();
+      applyMuteState();
+      return;
+    }
+    if (e.detail > 1) return;          // 双击的第二下不再来回切
+    const ti = Number(el.dataset.ti);
+    setFocus(state.focus === ti ? null : ti);
   });
 
   $("mixer").addEventListener("dblclick", (e) => {
     const el = e.target.closest(".track");
-    if (!el) return;
+    if (!el || e.target.closest(".tr-mute")) return;
     const ch = Number(el.dataset.ch);
+    const ti = Number(el.dataset.ti);
     state.solo = state.solo === ch ? null : ch;
-    if (state.solo !== null) state.muted.delete(ch);
+    if (state.solo !== null) {
+      state.muted.delete(ch);
+      setFocus(ti);                      // 独奏时顺手只看它，画面上对得上
+    } else {
+      setFocus(null);                    // 取消独奏，回到整首
+    }
     refreshMixerUI();
     applyMuteState();
     drawRoll();
   });
+
+  $("focusChip").addEventListener("click", () => setFocus(null));
 
   $("unmuteAll").addEventListener("click", () => {
     state.muted.clear();
@@ -802,15 +842,29 @@ function refreshMixerUI() {
   const nodes = document.querySelectorAll("#mixer .track");
   nodes.forEach((el) => {
     const ch = Number(el.dataset.ch);
-    const muted = state.muted.has(ch);
-    const solo = state.solo === ch;
-    el.classList.toggle("off", muted);
-    el.classList.toggle("solo", solo);
+    const ti = Number(el.dataset.ti);
+    el.classList.toggle("off", state.muted.has(ch));
+    el.classList.toggle("solo", state.solo === ch);
+    el.classList.toggle("focus", state.focus === ti);
+    el.classList.toggle("dim", state.focus !== null && state.focus !== ti);
+    el.setAttribute("aria-pressed", state.focus === ti ? "true" : "false");
   });
   // 「全部恢复」只在真的有东西被静音时才出现，平时不占位置
   const dirty = state.muted.size > 0 || state.solo !== null;
   const btn = $("unmuteAll");
   if (btn) btn.hidden = !dirty;
+
+  // 单轨查看时挂一枚可点掉的标记，告诉用户现在只显示一条轨
+  const fc = $("focusChip");
+  if (fc) {
+    const on = state.focus !== null && state.parsed.tracks[state.focus];
+    fc.hidden = !on;
+    if (on) {
+      const tr = state.parsed.tracks[state.focus];
+      $("focusChipText").textContent = t("st.focus", { name: shortName(tr.name) });
+      fc.title = t("st.focusClear");
+    }
+  }
 }
 
 /* =========================================================================
@@ -1628,6 +1682,10 @@ function relocalize() {
   renderFilters();
   renderSongList();
   if (state.current) renderSongHead(state.current);
+  if (state.parsed) {
+    renderMixer(state.parsed);   // 轨名 tooltip / 静音按钮文案跟着语言走
+    refreshMixerUI();
+  }
 
   setTier(gen.tier);
   syncInstUI();
