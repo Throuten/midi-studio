@@ -986,6 +986,10 @@ const INST_RULES = [
 ];
 
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+const EN_NUM = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
 
 function parsePrompt(text) {
   const out = { bpm: null, energy: null, key: null, tier: null, insts: null, tag: null, sec: null };
@@ -1022,6 +1026,11 @@ function parsePrompt(text) {
   if (sm) {
     const v = Number(sm[1]);
     if (v > 0 && v <= 60) secs = (secs || 0) + v;
+  }
+  // 英文界面下的 "three minutes" 也要认（数字和中文数字上面已覆盖）
+  if (!secs) {
+    const em = q.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:min(?:ute)?s?|分)/);
+    if (em) secs = EN_NUM[em[1]] * 60;
   }
   if (secs) out.sec = secs;
 
