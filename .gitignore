@@ -3,5 +3,6 @@ node_modules/
 *.png
 /live-demo.mid
 /tmp_demo*.mid
+/check.mid
 /repo.json
 /patch*.json
