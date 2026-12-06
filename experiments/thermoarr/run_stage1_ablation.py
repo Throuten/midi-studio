@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import math
 import time
 from pathlib import Path
 
@@ -125,7 +124,7 @@ def gen_melody_full_constrained(m1, tok, sec, st_name, chords_4, anc_ev, prev_ta
     prev_tail_p = int(prev_tail[-1][2] - v.NOTE_OFFSET) if prev_tail else None
     stop_lim = 28 if lock_bars == 0 else 58
 
-    def pick_mel_pitch(lg_n, slot_idx, d16, step_i, targ_p=None, is_final=False):
+    def pick_mel_pitch(lg_n, slot_idx, d16, targ_p=None, is_final=False):
         n_lg = lg_n[offset + v.NOTE_OFFSET + n_lo : offset + v.NOTE_OFFSET + n_hi].clone()
         b_idx = min(3, slot_idx // 16)
         bar_pcs = chord_id_to_pcs_mel(chords_4[b_idx])
@@ -154,11 +153,11 @@ def gen_melody_full_constrained(m1, tok, sec, st_name, chords_4, anc_ev, prev_ta
                 if use_smooth_decoding and mp == prev_p and prev_prev_p == prev_p:
                     n_lg[idx_p] -= 10.0
                 if use_interval_bias:
-                    h_heat = math.exp(-step_i * 0.25)
-                    n_lg[idx_p] += (0.70 + 0.50 * h_heat) * THERMAL_POTENTIAL[(mp - prev_p) % 12]
+                    w_pot = 1.0
+                    n_lg[idx_p] += w_pot * THERMAL_POTENTIAL[(mp - prev_p) % 12]
         return n_lo + int(torch.multinomial(F.softmax(n_lg / 0.74, dim=-1), 1, generator=gen))
 
-    for step_i in range(18):
+    for _ in range(18):
         if cur_slot >= stop_lim: break
         lg_t = m1(seq, use_cache=False, logits_to_keep=1).logits[0, -1, :].float()
         cands = [s for s in range(cur_slot, min(stop_lim, cur_slot + 4))]
@@ -185,7 +184,7 @@ def gen_melody_full_constrained(m1, tok, sec, st_name, chords_4, anc_ev, prev_ta
         seq = torch.cat([seq, torch.tensor([[offset + v.DUR_OFFSET + d_val]], device=device)], dim=1)
 
         lg_n = m1(seq, use_cache=False, logits_to_keep=1).logits[0, -1, :].float()
-        p_val = pick_mel_pitch(lg_n, chosen_slot, d_pick + 1, step_i, is_final=(chosen_slot >= 50))
+        p_val = pick_mel_pitch(lg_n, chosen_slot, d_pick + 1, is_final=(chosen_slot >= 50))
         seq = torch.cat([seq, torch.tensor([[offset + v.NOTE_OFFSET + p_val]], device=device)], dim=1)
         emitted.append((v.TIME_OFFSET + t_val, v.DUR_OFFSET + d_val, v.NOTE_OFFSET + p_val))
 
@@ -200,7 +199,7 @@ def gen_melody_full_constrained(m1, tok, sec, st_name, chords_4, anc_ev, prev_ta
             seq = torch.cat([seq, torch.tensor([[offset + v.TIME_OFFSET + t_val, offset + v.DUR_OFFSET + d_val]], device=device)], dim=1)
             lg_n = m1(seq, use_cache=False, logits_to_keep=1).logits[0, -1, :].float()
             targ_p = diatonic_shift(int(mn - v.NOTE_OFFSET), seq_shift)
-            p_val = pick_mel_pitch(lg_n, echo_slot, d16, 10 + mi, targ_p=targ_p, is_final=is_last)
+            p_val = pick_mel_pitch(lg_n, echo_slot, d16, targ_p=targ_p, is_final=is_last)
             seq = torch.cat([seq, torch.tensor([[offset + v.NOTE_OFFSET + p_val]], device=device)], dim=1)
             emitted.append((v.TIME_OFFSET + t_val, v.DUR_OFFSET + d_val, v.NOTE_OFFSET + p_val))
 
@@ -249,6 +248,8 @@ def main():
     parser.add_argument("--adapters", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--songs", type=int, default=30, choices=range(1, 31), metavar="1..30")
+    parser.add_argument("--variant", action="append", choices=VARIANTS,
+                        help="run only the specified configuration; repeat for multiple configurations")
     args = parser.parse_args()
     device = torch.device("cuda:0")
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
@@ -259,7 +260,7 @@ def main():
     for adapter in ("verse2", "chorus1", "chorus2"):
         model.load_adapter(args.adapters / adapter, adapter_name=adapter)
     model.to(device).eval()
-    for variant in VARIANTS:
+    for variant in args.variant or VARIANTS:
         folder = args.output / variant
         folder.mkdir(parents=True, exist_ok=True)
         for index in range(args.songs):
