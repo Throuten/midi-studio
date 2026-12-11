@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/studio.test.cjs",
+    "build": "esbuild src/app.js --bundle --format=iife --outfile=assets/app.js --minify --target=es2020"
   },
   "keywords": [],
   "author": "",

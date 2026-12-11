@@ -3,7 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#fbfbfd" />
+<meta name="theme-color" content="#f8faff" />
+<meta property="og:image" content="assets/img/hero_acoustic_banner.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="assets/img/hero_acoustic_banner.jpg" />
 <title>MIDI Studio · 三阶段符号音乐生成</title>
 <meta name="description" content="基于 Llama-3.2-1B + 三阶段 LoRA 的符号音乐生成系统，一句话生成多轨 MIDI，在线试听、可视化与下载。" />
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
@@ -18,10 +21,14 @@
     </span>
     <span class="brand-text">
       <h1>MIDI Studio</h1>
-      <p>Three-Stage LoRA · Symbolic Music Generation</p>
+      <p data-i18n="hdr.subtitle">ThermoArr · Interactive Research Studio</p>
     </span>
   </a>
   <div class="top-right">
+    <button class="header-btn" id="aboutBtn" data-i18n="ui.about"></button>
+    <button class="header-btn" id="importBtn" data-i18n="ui.import"></button>
+    <button class="header-btn" id="apiBtn" data-i18n="ui.api"></button>
+    <input type="file" id="midiFile" accept=".mid,.midi" multiple hidden />
     <a class="gh-link" href="https://github.com/Throuten/midi-studio" target="_blank" rel="noopener"
        data-i18n-title="hdr.srcTitle" title="源码 · 本地部署说明">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -40,6 +47,7 @@
 </header>
 
 <section class="composer">
+  <div class="composer-heading"><span class="eyebrow" data-i18n="ui.research"></span><span data-i18n="ui.tagline"></span></div>
   <form class="prompt-form" id="promptForm" autocomplete="off">
     <div class="prompt-box">
       <textarea id="prompt" rows="1" spellcheck="false"
@@ -63,6 +71,7 @@
       </button>
     </div>
 
+    <div class="summary-row"><button type="button" id="paramSummary" class="param-summary" data-i18n-title="ui.editParams"></button><button type="button" id="shareBtn" class="header-btn" data-i18n="ui.share" data-i18n-title="ui.shareTip"></button></div>
     <div class="params hide" id="params">
       <div class="pblock">
         <div class="pblock-hd"><span data-i18n="c.len">时长</span><em id="tierHint">8 段 · 约 1:18</em></div>
@@ -132,7 +141,7 @@
         <h2 id="songTitle">—</h2>
         <div class="tags" id="songTags"></div>
       </div>
-      <div class="song-actions">
+      <div class="song-actions"><button class="ghost-btn" id="wavBtn" disabled data-i18n="ui.wav" data-i18n-title="ui.wavTip"></button>
         <button class="ghost-btn" id="dlBtn" disabled>
           <svg viewBox="0 0 24 24" class="ico-dl"><path d="M12 3v11m0 0l4-4m-4 4l-4-4M4 19h16"/></svg>
           <span data-i18n="st.download">下载 .mid</span>
@@ -140,16 +149,18 @@
       </div>
     </div>
 
+    <div id="metrics" class="metrics" aria-live="polite"></div>
     <div class="roll-card">
       <div class="roll-hd">
         <div class="roll-id">
-          <span class="roll-name">Piano Roll</span>
-          <span class="badge-ours">3-Stage LoRA</span>
+          <span class="roll-name" data-i18n="ui.roll"></span>
+          <span class="badge-ours">ThermoArr</span>
           <span class="roll-sub" data-i18n="st.rollSub">Llama-3.2-1B · GM 8 轨 · BF16</span>
         </div>
         <span class="foot-note" id="footNote" data-i18n="st.foot">点击画布可跳转</span>
       </div>
 
+      <div class="listening-bar"><div class="stage-switch" id="stageSwitch" role="group" data-i18n-aria="ui.listen"><button data-stage="1" data-i18n-title="ui.s1">S1 <span data-i18n="ui.melody"></span></button><button data-stage="2" data-i18n-title="ui.s2">S1+2 <span data-i18n="ui.piano"></span></button><button class="on" data-stage="3" data-i18n-title="ui.s3"><span data-i18n="ui.full"></span></button></div><div class="view-tools"><button id="zoomOut" data-i18n-title="ui.zoomOut">−</button><button id="zoomLabel" data-i18n-title="ui.zoom">1×</button><button id="zoomIn" data-i18n-title="ui.zoomIn">+</button><button id="followBtn" class="on" data-i18n="ui.follow"></button><button id="velocityBtn" class="on" data-i18n="ui.velocity"></button><button id="mixerBtn" data-i18n="ui.mixer"></button></div></div>
       <div class="roll-tools">
         <span class="tools-label" data-i18n="st.tracksLabel">显示</span>
         <div class="mixer" id="mixer"></div>
@@ -160,11 +171,16 @@
         </button>
       </div>
 
+      <div class="mixer-drawer hide" id="mixerDrawer"></div>
+      <div class="energy-wrap"><canvas id="energyCanvas" data-i18n-aria="ui.energyTip" role="img"></canvas><div id="phraseButtons" class="phrase-buttons"></div></div>
       <div class="roll-wrap" id="rollWrap">
-        <canvas id="roll"></canvas>
+        <canvas id="roll" role="img" data-i18n-aria="ui.roll"></canvas>
         <div class="roll-empty" id="rollEmpty" data-i18n="st.empty">输入一句话生成，或从左侧挑一首</div>
       </div>
 
+      <div class="velocity-wrap" id="velocityWrap"><canvas id="velocityCanvas" data-i18n-aria="ui.velocity" role="img"></canvas></div>
+      <div id="timelineScroll" class="timeline-scroll"><div id="timelineSpace"></div></div>
+      <div class="roll-hud" id="noteInspector" data-i18n="ui.inspect"></div>
       <div class="player">
         <button class="play-btn" id="playBtn" data-i18n-aria="st.play" aria-label="播放">
           <svg viewBox="0 0 24 24" class="ico-play"><path d="M8.5 5.2v13.6L19 12z"/></svg>
@@ -174,8 +190,9 @@
         <div class="seek-wrap">
           <input type="range" id="seek" min="0" max="1000" value="0" step="1" />
         </div>
-        <button class="chip-btn" id="loopBtn" data-i18n-title="st.loop" title="循环">Loop</button>
-        <label class="rate">
+        <button class="chip-btn" id="abBtn" data-i18n-title="ui.abTip">A–B</button>
+        <button class="chip-btn" id="loopBtn" data-i18n-title="st.loop" title="循环" data-i18n="ui.loop">Loop</button>
+        <label class="rate" data-i18n-title="ui.rate">
           <input type="range" id="rate" min="60" max="140" value="100" step="5" />
           <span id="rateVal">1.0×</span>
         </label>
@@ -184,6 +201,9 @@
   </section>
 </main>
 
+<div class="drop-overlay" id="dropOverlay" hidden><div><b>↓ MIDI</b><p data-i18n="ui.drop"></p></div></div>
+<dialog id="paperModal" class="modal paper-modal" aria-labelledby="paperTitle"><div class="modal-controls"><button type="button" class="modal-close" data-close data-i18n-aria="ui.close">×</button></div><div class="paper-banner"><div><span class="paper-badge">ThermoArr · IEEE ICME</span><h2 id="paperTitle" data-i18n="paper.title"></h2><p data-i18n="paper.subtitle"></p><div class="paper-badges"><span data-i18n="paper.badge1"></span><span data-i18n="paper.badge2"></span><span data-i18n="paper.badge3"></span></div></div></div><div class="modal-content"><p class="paper-intro" data-i18n="paper.intro"></p><h3 data-i18n="paper.arch"></h3><img class="pipeline-art" src="assets/img/thermoarr_pipeline_art.jpg" data-i18n-aria="paper.arch" alt="ThermoArr" /><div class="stage-cards"><article><em>01</em><h4 data-i18n="paper.s1"></h4><p data-i18n="paper.d1"></p></article><article><em>02</em><h4 data-i18n="paper.s2"></h4><p data-i18n="paper.d2"></p></article><article><em>03</em><h4 data-i18n="paper.s3"></h4><p data-i18n="paper.d3"></p></article></div><h3 data-i18n="paper.bench"></h3><div class="benchmark-cards"><article><small>HCR ↓</small><b>0.66<span>%</span></b><p data-i18n="paper.hcr"></p></article><article><small>VelStd ↑</small><b>15.2</b><p data-i18n="paper.vel"></p></article><article><small>Poly</small><b>6.47</b><p data-i18n="paper.poly"></p></article></div><div class="table-scroll"><table><thead><tr><th data-i18n="paper.metric"></th><th>ThermoArr</th><th data-i18n="paper.reference"></th></tr></thead><tbody><tr><td>HCR ↓</td><td>0.66%</td><td data-i18n="paper.hcr"></td></tr><tr><td>VelStd ↑</td><td>15.2</td><td data-i18n="paper.vel"></td></tr><tr><td>Poly</td><td>6.47</td><td>—</td></tr><tr><td>Rep1 ↓</td><td>18.6%</td><td>—</td></tr><tr><td>Groove ↑</td><td>0.892</td><td>—</td></tr><tr><td>FAD-POP ↓</td><td>2.172</td><td>—</td></tr></tbody></table></div><p class="paper-note" data-i18n="paper.caveat"></p><div class="citation-head"><h3 data-i18n="paper.cite"></h3><button class="ghost-btn" id="bibBtn" data-i18n="paper.copy"></button></div><pre id="bibtex"></pre></div></dialog>
+<dialog id="apiModal" class="modal api-modal" aria-labelledby="apiTitle"><div class="modal-controls"><button type="button" class="modal-close" data-close data-i18n-aria="ui.close">×</button></div><div class="modal-content"><span class="eyebrow" data-i18n="api.eyebrow"></span><h2 id="apiTitle" data-i18n="api.title"></h2><p data-i18n="api.desc"></p><label for="apiInput" data-i18n="api.url"></label><input id="apiInput" type="url" placeholder="http://127.0.0.1:18000" /><p id="apiCurrent"></p><div id="apiStatus" role="status"></div><div class="api-actions"><button class="primary-btn" id="apiSave" data-i18n="api.save"></button><button class="ghost-btn" id="apiTest" data-i18n="api.test"></button><button class="ghost-btn" id="apiReset" data-i18n="api.reset"></button><button class="ghost-btn" id="apiDemo" data-i18n="api.demo"></button></div></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="assets/app.js"></script>
